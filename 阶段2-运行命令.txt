@@ -1,16 +1,16 @@
 阶段2：状态机与基本算法（RR 时间片 + 阻塞唤醒）
 
-编译：
+编译（Windows 命令行）：
 
-  ./build.sh          （Windows 也可以用 build.bat）
+  build.bat
 
 运行 RR 基本用例（第二个参数是时间片，不写默认 2）：
 
-  ./newos.exe samples/rr.txt 2
+  newos.exe samples\rr.txt 2
 
 运行 I/O 阻塞与唤醒用例：
 
-  ./newos.exe samples/io.txt 2
+  newos.exe samples\io.txt 2
 
 输入格式：pid,到达时刻,CPU[,I/O 前 CPU 用量,I/O 时长]
 后两个字段可选，不写表示没有 I/O。样例：

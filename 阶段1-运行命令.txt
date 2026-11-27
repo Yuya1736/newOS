@@ -1,11 +1,6 @@
 阶段1：环境与接口（无 I/O，FCFS）
 
-编译并运行：
-
-  ./build.sh
-  ./newos.exe samples/basic.txt
-
-Windows 命令行也可以：
+编译并运行（Windows 命令行）：
 
   build.bat
   newos.exe samples\basic.txt
