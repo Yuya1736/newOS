@@ -13,8 +13,13 @@ static void printResult(const SimResult& r, int slice) {
 
     std::printf("进程表:\n");
     for (const PCB& p : r.procs) {
-        std::printf("  %-6s 到达 %d  CPU %d", p.pid.c_str(), p.arrival, p.cpu);
-        if (p.ioAfter >= 0) std::printf("  IO 前 CPU %d  IO 时长 %d", p.ioAfter, p.ioLen);
+        if (p.ioAfter >= 0) {
+            std::printf("  %-6s 到达 %d  CPU %d  I/O %d  CPU %d",
+                        p.pid.c_str(), p.arrival, p.ioAfter, p.ioLen,
+                        p.cpu - p.ioAfter);
+        } else {
+            std::printf("  %-6s 到达 %d  CPU %d", p.pid.c_str(), p.arrival, p.cpu);
+        }
         std::printf("\n");
     }
 

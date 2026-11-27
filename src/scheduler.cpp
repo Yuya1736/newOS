@@ -16,7 +16,7 @@ SimResult runRR(std::vector<PCB> procs, int slice) {
     std::deque<int> ready;          // 就绪队列，存进程下标
     int clock = 0;
     int done = 0;
-    int nextArrival = 0;
+    int nextArrival = 0;            // 下一个到达的进程的下标
     int running = -1;               // 正在运行的下标，-1 表示 CPU 空闲
     int sliceLeft = 0;              // 当前进程还剩多少时间片
     std::string lastPid;            // 上一次被调度的进程，用于统计切换

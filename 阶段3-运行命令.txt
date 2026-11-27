@@ -12,6 +12,10 @@
   newos.exe samples\order_same_time.txt 1
   newos.exe samples\multi_io.txt 2
 
+中期用例：
+newos.exe samples\test1.txt 2
+newos.exe samples\test2.txt 1
+
 核对时间线（详见 README 阶段3 表格）：
 
   interleave        [0,2) P1 [2,4) P2 [4,5) P1 [5,7) P2

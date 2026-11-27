@@ -4,8 +4,8 @@
 #include <sstream>
 #include <stdexcept>
 
-// 每行：pid,到达时刻,CPU[,I/O 前 CPU 用量,I/O 时长]
-// 后两个字段可选，不写就表示这个进程不需要 I/O
+// 每行：pid,到达时刻,CPU1[,I/O 时长,CPU2]
+// 按执行顺序排列：CPU1 -> I/O -> CPU2；后两个字段不写就表示后面没有 I/O 和 CPU2
 std::vector<PCB> loadProcs(const std::string& path) {
     std::ifstream in(path);
     if (!in) throw std::runtime_error("无法打开文件: " + path);
@@ -23,10 +23,16 @@ std::vector<PCB> loadProcs(const std::string& path) {
         PCB p;
         p.pid = parts[0];
         p.arrival = std::stoi(parts[1]);
-        p.cpu = std::stoi(parts[2]);
+        int cpu1 = std::stoi(parts[2]);
+        p.ioAfter = cpu1;              // 第一段 CPU
+        p.cpu = cpu1;
+        if (!parts[3].empty() && !parts[4].empty()) {
+            p.ioLen = std::stoi(parts[3]);
+            p.cpu += std::stoi(parts[4]);   // 第二段 CPU
+        } else {
+            p.ioAfter = -1;            // 后面没有 I/O
+        }
         p.remaining = p.cpu;
-        if (!parts[3].empty()) p.ioAfter = std::stoi(parts[3]);
-        if (!parts[4].empty()) p.ioLen = std::stoi(parts[4]);
         procs.push_back(p);
     }
     return procs;

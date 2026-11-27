@@ -26,16 +26,14 @@ Windows 也可以直接运行 `build.bat`。第二个参数是时间片，不写
 每行一个进程，`#` 开头是注释：
 
 ```
-pid,到达时刻,CPU[,I/O 前 CPU 用量,I/O 时长]
+pid,到达时刻,CPU1[,I/O 时长,CPU2]
 ```
 
-后两个字段可选，不写表示这个进程不涉及 I/O。
+字段按执行顺序排列：先跑 CPU1，再做 I/O，最后跑 CPU2。后两个字段不写就表示后面没有 I/O。
 
 ```txt
-# 纯 CPU 进程
-P1,0,4
-# 用掉 2 个 CPU 后去做 3 个时间单位的 I/O
-P2,1,5,2,3
+P1,0,4         CPU 4
+P2,1,2,3,3     2 CPU -> I/O 3 -> 3 CPU
 ```
 
 ## PCB 字段
@@ -49,7 +47,7 @@ P2,1,5,2,3
 | `state` | READY / RUNNING / BLOCKED / DONE |
 | `start` | 首次运行时刻 |
 | `finish` | 完成时刻 |
-| `ioAfter` / `ioLen` | 用掉多少 CPU 后 I/O、I/O 时长 |
+| `ioAfter` / `ioLen` | 第一段 CPU（CPU1）、I/O 时长 |
 
 ## 日志字段
 
@@ -75,7 +73,7 @@ P2,1,5,2,3
 调度改成 **RR 时间片轮转**：
 
 - 就绪队列先进先出，每个进程一次最多跑一个时间片，用完回队尾；
-- 进程在 CPU 上用掉 `ioAfter` 个时间单位后进入 BLOCKED，`ioLen` 个时间单位后自动唤醒回就绪队列；
+- 进程用掉第一段 CPU（CPU1）后进入 BLOCKED，经过 I/O 时长后自动唤醒回就绪队列，再继续执行 CPU2；
 - CPU 空闲时记为“空闲”时间段；
 - 同一时刻的处理顺序：**完成 → 唤醒 → 到达 → 时间片到期 → 调度**。
 
@@ -88,7 +86,7 @@ P2,1,5,2,3
 
 ## 阶段3：中期联调
 
-输入、时钟、RR 和日志已经合在一起，这一阶段用四组用例跑一遍并核对时间线：
+输入、时钟、RR 和日志已经合在一起，这一阶段用五组用例跑一遍并核对时间线：
 
 | 用例 | 时间片 | 预期时间线 | 核对点 |
 | --- | --- | --- | --- |
@@ -96,12 +94,14 @@ P2,1,5,2,3
 | `samples/io_wakeup.txt` | 2 | `[0,1) P1 [1,3) 空闲 [3,4) P1` | 唯一的进程阻塞时 CPU 空闲，t=3 唤醒继续 |
 | `samples/multi.txt` | 2 | `[0,2) P1 [2,4) P3 [4,6) P1 [6,8) 空闲 [8,11) P2` | 运行中到达、先执行完短作业、空闲区间 |
 | `samples/order_same_time.txt` | 1 | `[0,1) P1 [1,2) P2 [2,3) P1 [3,4) P2 [4,6) P1` | t=3 唤醒与到期同刻：日志里先“唤醒 P2”再“P1 时间片到期” |
+| `samples/multi_io.txt` | 2 | `[0,2) P1 [2,3) P2 [3,4) P3 [4,6) P1 [6,7) P3 [7,9) P2` | 多进程先后阻塞，唤醒后按入队顺序竞争 |
 
 ```bash
 ./newos.exe samples/interleave.txt 2
 ./newos.exe samples/io_wakeup.txt 2
 ./newos.exe samples/multi.txt 2
 ./newos.exe samples/order_same_time.txt 1
+./newos.exe samples/multi_io.txt 2
 ```
 
 ## 目录结构
