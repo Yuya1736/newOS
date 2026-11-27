@@ -8,12 +8,14 @@
 #include <windows.h>
 #endif
 
-static void printResult(const SimResult& r) {
-    std::printf("=== 阶段1：环境与接口（无 I/O，FCFS） ===\n\n");
+static void printResult(const SimResult& r, int slice) {
+    std::printf("=== 阶段2：状态机与基本算法（RR，时间片 %d） ===\n\n", slice);
 
     std::printf("进程表:\n");
     for (const PCB& p : r.procs) {
-        std::printf("  %-6s 到达 %d  CPU %d\n", p.pid.c_str(), p.arrival, p.cpu);
+        std::printf("  %-6s 到达 %d  CPU %d", p.pid.c_str(), p.arrival, p.cpu);
+        if (p.ioAfter >= 0) std::printf("  IO 前 CPU %d  IO 时长 %d", p.ioAfter, p.ioLen);
+        std::printf("\n");
     }
 
     std::printf("\n时间线:\n");
@@ -33,12 +35,14 @@ static void printResult(const SimResult& r) {
     int busy = 0;
     for (const PCB& p : r.procs) {
         int turnaround = p.finish - p.arrival;
-        std::printf("  %-6s 完成=%d 周转=%d 带权=%.2f\n",
-                    p.pid.c_str(), p.finish, turnaround,
+        int response = p.start - p.arrival;
+        std::printf("  %-6s 响应=%d 完成=%d 周转=%d 带权=%.2f\n",
+                    p.pid.c_str(), response, p.finish, turnaround,
                     static_cast<double>(turnaround) / p.cpu);
         busy += p.cpu;
     }
-    std::printf("\n  makespan=%d  CPU 利用率=%.1f%%\n", r.makespan,
+    std::printf("\n  makespan=%d  切换=%d  CPU 利用率=%.1f%%\n", r.makespan,
+                r.switches,
                 r.makespan > 0 ? 100.0 * busy / r.makespan : 0.0);
 }
 
@@ -48,13 +52,15 @@ int main(int argc, char** argv) {
 #endif
 
     if (argc < 2) {
-        std::printf("用法: %s <负载文件>\n", argv[0]);
+        std::printf("用法: %s <负载文件> [时间片]\n", argv[0]);
+        std::printf("示例: %s samples/rr.txt 2\n", argv[0]);
         return 1;
     }
 
     try {
-        SimResult result = runFCFS(loadProcs(argv[1]));
-        printResult(result);
+        int slice = argc >= 3 ? std::stoi(argv[2]) : 2;
+        SimResult result = runRR(loadProcs(argv[1]), slice);
+        printResult(result, slice);
     } catch (const std::exception& e) {
         std::printf("出错了: %s\n", e.what());
         return 1;
