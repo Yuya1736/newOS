@@ -1,0 +1,15 @@
+阶段1：环境与接口（无 I/O，FCFS）
+
+编译并运行：
+
+  ./build.sh
+  ./newos.exe samples/basic.txt
+
+Windows 命令行也可以：
+
+  build.bat
+  newos.exe samples\basic.txt
+
+输入文件每行一个进程，格式为 pid,到达时刻,CPU，# 开头是注释：
+
+  P1,0,4
