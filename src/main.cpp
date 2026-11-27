@@ -9,7 +9,7 @@
 #endif
 
 static void printResult(const SimResult& r, int slice) {
-    std::printf("=== 阶段2：状态机与基本算法（RR，时间片 %d） ===\n\n", slice);
+    std::printf("=== 阶段3：中期联调（RR，时间片 %d） ===\n\n", slice);
 
     std::printf("进程表:\n");
     for (const PCB& p : r.procs) {
