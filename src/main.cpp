@@ -3,23 +3,45 @@
 
 #include <cstdio>
 #include <exception>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
-static void printResult(const SimResult& r, int slice) {
-    std::printf("=== 阶段3：中期联调（RR，时间片 %d） ===\n\n", slice);
+static std::string levelText(int level) { return level == 0 ? "高" : "低"; }
+
+static std::string idleText(const SimResult& r) {
+    std::string s;
+    for (const Segment& seg : r.timeline) {
+        if (seg.pid.empty()) {
+            s += "[" + std::to_string(seg.begin) + "," + std::to_string(seg.end) + ") ";
+        }
+    }
+    return s.empty() ? "无" : s;
+}
+
+static int busyTime(const SimResult& r) {
+    int busy = 0;
+    for (const PCB& p : r.procs) busy += p.cpu;
+    return busy;
+}
+
+static void printResult(const SimResult& r, const std::string& title, bool fb) {
+    std::printf("=== %s ===\n\n", title.c_str());
 
     std::printf("进程表:\n");
     for (const PCB& p : r.procs) {
-        if (p.ioAfter >= 0) {
+if (p.ioAfter >= 0) {
             std::printf("  %-6s 到达 %d  CPU %d  I/O %d  CPU %d",
                         p.pid.c_str(), p.arrival, p.ioAfter, p.ioLen,
                         p.cpu - p.ioAfter);
         } else {
             std::printf("  %-6s 到达 %d  CPU %d", p.pid.c_str(), p.arrival, p.cpu);
         }
+        if (fb) std::printf("  最终队列 %s", levelText(p.level).c_str());
         std::printf("\n");
     }
 
@@ -37,18 +59,62 @@ static void printResult(const SimResult& r, int slice) {
     }
 
     std::printf("\n统计:\n");
-    int busy = 0;
     for (const PCB& p : r.procs) {
-        int turnaround = p.finish - p.arrival;
         int response = p.start - p.arrival;
-        std::printf("  %-6s 响应=%d 完成=%d 周转=%d 带权=%.2f\n",
-                    p.pid.c_str(), response, p.finish, turnaround,
+        int turnaround = p.finish - p.arrival;
+        std::printf("  %-6s 首次响应=%d 就绪等待=%d 完成=%d 周转=%d 带权=%.2f",
+                    p.pid.c_str(), response, p.readyWait, p.finish, turnaround,
                     static_cast<double>(turnaround) / p.cpu);
-        busy += p.cpu;
+        if (fb) std::printf(" 队列级别=%s", levelText(p.level).c_str());
+        std::printf("\n");
     }
-    std::printf("\n  makespan=%d  切换=%d  CPU 利用率=%.1f%%\n", r.makespan,
-                r.switches,
+
+    int busy = busyTime(r);
+    std::printf("\n  makespan=%d（结束时刻） 切换=%d  CPU 利用率=%.1f%%",
+                r.makespan, r.switches,
                 r.makespan > 0 ? 100.0 * busy / r.makespan : 0.0);
+    if (fb) {
+        std::printf("  抢占=%d 降级=%d 提升=%d",
+                    r.preemptions, r.demotions, r.promotions);
+    }
+    std::printf("\n  空闲区间: %s\n", idleText(r).c_str());
+}
+
+static void printComparison(const SimResult& rr, const SimResult& fb) {
+    std::printf("\n=== 策略对照（同一负载） ===\n");
+    std::printf("进程    RR响应 RR等待 RR完成 RR周转 RR带权 | FB响应 FB等待 FB完成 FB周转 FB带权\n");
+    for (size_t i = 0; i < rr.procs.size(); ++i) {
+        const PCB& a = rr.procs[i];
+        const PCB& b = fb.procs[i];
+        int aResp = a.start - a.arrival, bResp = b.start - b.arrival;
+        int aTurn = a.finish - a.arrival, bTurn = b.finish - b.arrival;
+        std::printf("  %-6s %6d %6d %6d %6d %6.2f | %6d %6d %6d %6d %6.2f\n",
+                    a.pid.c_str(), aResp, a.readyWait, a.finish, aTurn,
+                    static_cast<double>(aTurn) / a.cpu,
+                    bResp, b.readyWait, b.finish, bTurn,
+                    static_cast<double>(bTurn) / b.cpu);
+    }
+
+    std::printf("\n汇总:\n");
+    std::printf("  RR  makespan=%d 切换=%d CPU利用率=%.1f%% 空闲=%s\n",
+                rr.makespan, rr.switches,
+                rr.makespan > 0 ? 100.0 * busyTime(rr) / rr.makespan : 0.0,
+                idleText(rr).c_str());
+    std::printf("  FB  makespan=%d 切换=%d CPU利用率=%.1f%% 抢占=%d 降级=%d 提升=%d 空闲=%s\n",
+                fb.makespan, fb.switches,
+                fb.makespan > 0 ? 100.0 * busyTime(fb) / fb.makespan : 0.0,
+                fb.preemptions, fb.demotions, fb.promotions,
+                idleText(fb).c_str());
+}
+
+static void printUsage(const char* prog) {
+    std::printf("用法:\n");
+    std::printf("  %s <负载文件> [时间片]                 # RR（兼容前几阶段）\n", prog);
+    std::printf("  %s <负载文件> --fb [--q1 n --q2 n --quota n --boost n]\n", prog);
+    std::printf("  %s <负载文件> --compare [--slice n] [--q1 n --q2 n --quota n --boost n]\n\n", prog);
+    std::printf("反馈队列参数默认值：q1=时间片，q2=2*q1，quota=2*q1，boost=q1+1。\n");
+    std::printf("示例: %s samples/fb_mixed.txt --fb --q1 2 --q2 2 --quota 2 --boost 2\n", prog);
+    std::printf("      %s samples/fb_short_job.txt --compare --q1 2 --q2 4 --quota 2\n", prog);
 }
 
 int main(int argc, char** argv) {
@@ -57,15 +123,83 @@ int main(int argc, char** argv) {
 #endif
 
     if (argc < 2) {
-        std::printf("用法: %s <负载文件> [时间片]\n", argv[0]);
-        std::printf("示例: %s samples/rr.txt 2\n", argv[0]);
+        printUsage(argv[0]);
         return 1;
     }
 
     try {
-        int slice = argc >= 3 ? std::stoi(argv[2]) : 2;
-        SimResult result = runRR(loadProcs(argv[1]), slice);
-        printResult(result, slice);
+        std::string path;
+        bool fb = false;
+        bool compare = false;
+        bool q1Set = false, q2Set = false, quotaSet = false, boostSet = false;
+        int slice = 2;
+        FBParams fp;
+
+        for (int i = 1; i < argc; ++i) {
+            std::string arg = argv[i];
+            auto nextInt = [&](const char* name) {
+                if (i + 1 >= argc) throw std::runtime_error(std::string(name) + " 缺少参数");
+                return std::stoi(argv[++i]);
+            };
+
+            if (arg == "--fb") {
+                fb = true;
+            } else if (arg == "--compare") {
+                compare = true;
+            } else if (arg == "--slice") {
+                slice = nextInt("--slice");
+            } else if (arg == "--q1") {
+                fp.q1Slice = nextInt("--q1");
+                q1Set = true;
+            } else if (arg == "--q2") {
+                fp.q2Slice = nextInt("--q2");
+                q2Set = true;
+            } else if (arg == "--quota") {
+                fp.quota = nextInt("--quota");
+                quotaSet = true;
+            } else if (arg == "--boost") {
+                fp.boost = nextInt("--boost");
+                boostSet = true;
+            } else if (arg == "-h" || arg == "--help") {
+                printUsage(argv[0]);
+                return 0;
+            } else if (!arg.empty() && arg[0] == '-') {
+                throw std::runtime_error("未知选项: " + arg);
+            } else if (path.empty()) {
+                path = arg;
+            } else {
+                slice = std::stoi(arg);
+            }
+        }
+
+        if (path.empty()) {
+            printUsage(argv[0]);
+            return 1;
+        }
+
+        if (!q1Set) fp.q1Slice = slice;
+        if (!q2Set) fp.q2Slice = fp.q1Slice * 2;
+        if (!quotaSet) fp.quota = fp.q1Slice * 2;
+        if (!boostSet) fp.boost = fp.q1Slice + 1;
+
+        std::vector<PCB> procs = loadProcs(path);
+        std::string fbTitle =
+            "两级反馈队列（Q1 时间片 " + std::to_string(fp.q1Slice) +
+            "，Q2 时间片 " + std::to_string(fp.q2Slice) +
+            "，高队列配额 " + std::to_string(fp.quota) +
+            "，提升阈值 " + std::to_string(fp.boost) + "）";
+
+        if (compare) {
+            SimResult rr = runRR(procs, slice);
+            SimResult fbr = runFeedback(procs, fp);
+            printResult(rr, "RR（时间片 " + std::to_string(slice) + "）", false);
+            printResult(fbr, fbTitle, true);
+            printComparison(rr, fbr);
+        } else if (fb) {
+            printResult(runFeedback(procs, fp), fbTitle, true);
+        } else {
+            printResult(runRR(procs, slice), "RR（时间片 " + std::to_string(slice) + "）", false);
+        }
     } catch (const std::exception& e) {
         std::printf("出错了: %s\n", e.what());
         return 1;

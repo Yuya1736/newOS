@@ -1,0 +1,56 @@
+阶段4：扩展与对照（两级反馈队列 + 与 RR 对照）
+
+编译（Windows 命令行）：
+
+  build.bat
+
+反馈队列规则：
+
+  新进程进入高队列 Q1；Q1 按 q1 轮转，Q2 按 q2 轮转；
+  高队列累计 CPU 达到 quota 降级到 Q2 队尾，时间片中间则丢弃剩余时间片；
+  低队列连续等待达到 boost 提升回 Q1 队尾，配额重置；
+  高队列有就绪进程时立即抢占低队列正在运行的进程，被抢占者回 Q2 队首；
+  I/O 唤醒回到阻塞前所在队列的队尾。
+
+同一时刻处理顺序：
+
+  完成 -> 唤醒 -> 到达 -> 降级 -> 时间片到期 -> 提升 -> 抢占 -> 调度
+
+命令行：
+
+  newos.exe <负载文件> [时间片]                         RR（兼容前几阶段）
+  newos.exe <负载文件> --fb [--q1 n --q2 n --quota n --boost n]
+  newos.exe <负载文件> --compare [--slice n] [--q1 n --q2 n --quota n --boost n]
+
+  默认 q1 = 时间片，q2 = 2*q1，quota = 2*q1，boost = q1+1。
+
+四个核对用例：
+
+  newos.exe samples\fb_same_arrival.txt --fb --q1 2 --q2 3 --quota 4 --boost 10
+  newos.exe samples\fb_short_job.txt --fb --q1 2 --q2 4 --quota 2 --boost 10
+  newos.exe samples\fb_idle.txt --fb --q1 2 --q2 3 --quota 2 --boost 2
+  newos.exe samples\fb_mixed.txt --fb --q1 2 --q2 2 --quota 2 --boost 2
+
+核对时间线：
+
+  fb_same_arrival   [0,2) P1 [2,4) P2 [4,6) P3 [6,8) P1 [8,10) P2 [10,13) P1
+                    同时到达按轮转；P1 在 t=8 配额用尽降级
+  fb_short_job      [0,3) P1 [3,5) P2 [5,10) P1
+                    t=3 短作业进高队列，立即抢占低队列 P1
+  fb_idle           [0,1) P1 [1,3) 空闲 [3,4) P1
+  fb_mixed          [0,2) P1 [2,4) P2 [4,6) P1 [6,8) P3 [8,14) P1
+                    t=2/6/10 降级，t=4/8 提升
+
+边界用例（配额恰在进入 I/O 时用尽）：
+
+  newos.exe samples\fb_io_quota.txt --fb --q1 2 --q2 2 --quota 2 --boost 3
+
+  fb_io_quota       [0,2) P1 [2,4) 空闲 [4,5) P1
+                    t=2 先“阻塞”再“降级”，t=4 唤醒回低队列
+
+对照 RR 与反馈队列（同一负载）：
+
+  newos.exe samples\fb_short_job.txt --compare --q1 2 --q2 4 --quota 2 --boost 10
+
+  RR：[0,4) P1 [4,6) P2 [6,10) P1，P2 首次响应 1
+  FB：[0,3) P1 [3,5) P2 [5,10) P1，P2 首次响应 0（被高队列抢占）

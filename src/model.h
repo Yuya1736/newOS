@@ -21,6 +21,11 @@ struct PCB {
     int cpuUsed = 0;      // 已经用掉的 CPU
     int ioDone = 0;       // 是否已经做过 I/O
     int ioFinish = -1;    // I/O 结束（唤醒）时刻
+
+    int level = 0;        // 队列级别：0 高队列，1 低队列
+    int highUsed = 0;     // 在高队列累计用掉的 CPU
+    int q2Wait = 0;       // 在低队列连续等待的时间
+    int readyWait = 0;    // 累计处于就绪状态的时间
 };
 
 // 日志：时刻、进程、事件类型、说明
@@ -45,4 +50,7 @@ struct SimResult {
     std::vector<Event> events;
     int makespan = 0;
     int switches = 0;     // 上下文切换次数（换到另一个进程）
+    int preemptions = 0;  // 高队列抢占低队列的次数
+    int demotions = 0;    // 高队列配额耗尽降级次数
+    int promotions = 0;   // 低队列等待超阈值提升次数
 };
