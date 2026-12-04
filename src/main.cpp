@@ -3,8 +3,11 @@
 
 #include <cstdio>
 #include <exception>
+#include <fstream>
+#include <iomanip>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -34,7 +37,7 @@ static void printResult(const SimResult& r, const std::string& title, bool fb) {
 
     std::printf("进程表:\n");
     for (const PCB& p : r.procs) {
-if (p.ioAfter >= 0) {
+        if (p.ioAfter >= 0) {
             std::printf("  %-6s 到达 %d  CPU %d  I/O %d  CPU %d",
                         p.pid.c_str(), p.arrival, p.ioAfter, p.ioLen,
                         p.cpu - p.ioAfter);
@@ -107,11 +110,52 @@ static void printComparison(const SimResult& rr, const SimResult& fb) {
                 idleText(fb).c_str());
 }
 
+static void exportStats(const std::string& path,
+                        const std::vector<std::pair<std::string, const SimResult*>>& runs,
+                        const std::string& paramsNote) {
+    std::ofstream out(path);
+    if (!out) throw std::runtime_error("无法写入导出文件: " + path);
+
+    out << "# CPU 调度模拟器统计导出\n";
+    out << "# params: " << paramsNote << "\n";
+    out << "strategy,pid,arrival,cpu,first_start,finish,response,ready_wait,"
+           "turnaround,weighted_turnaround,final_level\n";
+    out << std::fixed << std::setprecision(2);
+    for (const auto& run : runs) {
+        for (const PCB& p : run.second->procs) {
+            int response = p.start - p.arrival;
+            int turnaround = p.finish - p.arrival;
+            out << run.first << ',' << p.pid << ',' << p.arrival << ',' << p.cpu
+                << ',' << p.start << ',' << p.finish << ',' << response << ','
+                << p.readyWait << ',' << turnaround << ','
+                << static_cast<double>(turnaround) / p.cpu << ',' << p.level << '\n';
+        }
+    }
+
+    out << "\nstrategy,makespan,switches,cpu_utilization,preemptions,demotions,promotions\n";
+    for (const auto& run : runs) {
+        const SimResult& r = *run.second;
+        out << run.first << ',' << r.makespan << ',' << r.switches << ','
+            << (r.makespan > 0 ? 100.0 * busyTime(r) / r.makespan : 0.0) << ','
+            << r.preemptions << ',' << r.demotions << ',' << r.promotions << '\n';
+    }
+
+    out << "\nstrategy,idle_begin,idle_end\n";
+    for (const auto& run : runs) {
+        for (const Segment& seg : run.second->timeline) {
+            if (seg.pid.empty()) {
+                out << run.first << ',' << seg.begin << ',' << seg.end << '\n';
+            }
+        }
+    }
+}
+
 static void printUsage(const char* prog) {
     std::printf("用法:\n");
     std::printf("  %s <负载文件> [时间片]                 # RR（兼容前几阶段）\n", prog);
     std::printf("  %s <负载文件> --fb [--q1 n --q2 n --quota n --boost n]\n", prog);
-    std::printf("  %s <负载文件> --compare [--slice n] [--q1 n --q2 n --quota n --boost n]\n\n", prog);
+    std::printf("  %s <负载文件> --compare [--slice n] [--q1 n --q2 n --quota n --boost n]\n", prog);
+    std::printf("  %s <负载文件> --compare ... --export stats.csv   # 导出统计\n\n", prog);
     std::printf("反馈队列参数默认值：q1=时间片，q2=2*q1，quota=2*q1，boost=q1+1。\n");
     std::printf("示例: %s samples/fb_mixed.txt --fb --q1 2 --q2 2 --quota 2 --boost 2\n", prog);
     std::printf("      %s samples/fb_short_job.txt --compare --q1 2 --q2 4 --quota 2\n", prog);
@@ -129,6 +173,7 @@ int main(int argc, char** argv) {
 
     try {
         std::string path;
+        std::string exportPath;
         bool fb = false;
         bool compare = false;
         bool q1Set = false, q2Set = false, quotaSet = false, boostSet = false;
@@ -160,6 +205,9 @@ int main(int argc, char** argv) {
             } else if (arg == "--boost") {
                 fp.boost = nextInt("--boost");
                 boostSet = true;
+            } else if (arg == "--export") {
+                if (i + 1 >= argc) throw std::runtime_error("--export 缺少参数");
+                exportPath = argv[++i];
             } else if (arg == "-h" || arg == "--help") {
                 printUsage(argv[0]);
                 return 0;
@@ -189,16 +237,35 @@ int main(int argc, char** argv) {
             "，高队列配额 " + std::to_string(fp.quota) +
             "，提升阈值 " + std::to_string(fp.boost) + "）";
 
+        std::string fbParamsNote =
+            "q1=" + std::to_string(fp.q1Slice) + " q2=" + std::to_string(fp.q2Slice) +
+            " quota=" + std::to_string(fp.quota) + " boost=" + std::to_string(fp.boost);
+
         if (compare) {
             SimResult rr = runRR(procs, slice);
             SimResult fbr = runFeedback(procs, fp);
             printResult(rr, "RR（时间片 " + std::to_string(slice) + "）", false);
             printResult(fbr, fbTitle, true);
             printComparison(rr, fbr);
+            if (!exportPath.empty()) {
+                exportStats(exportPath, {{"RR", &rr}, {"FB", &fbr}},
+                            "RR slice=" + std::to_string(slice) + "; FB " + fbParamsNote);
+                std::printf("\n统计已导出: %s\n", exportPath.c_str());
+            }
         } else if (fb) {
-            printResult(runFeedback(procs, fp), fbTitle, true);
+            SimResult fbr = runFeedback(procs, fp);
+            printResult(fbr, fbTitle, true);
+            if (!exportPath.empty()) {
+                exportStats(exportPath, {{"FB", &fbr}}, "FB " + fbParamsNote);
+                std::printf("\n统计已导出: %s\n", exportPath.c_str());
+            }
         } else {
-            printResult(runRR(procs, slice), "RR（时间片 " + std::to_string(slice) + "）", false);
+            SimResult rr = runRR(procs, slice);
+            printResult(rr, "RR（时间片 " + std::to_string(slice) + "）", false);
+            if (!exportPath.empty()) {
+                exportStats(exportPath, {{"RR", &rr}}, "RR slice=" + std::to_string(slice));
+                std::printf("\n统计已导出: %s\n", exportPath.c_str());
+            }
         }
     } catch (const std::exception& e) {
         std::printf("出错了: %s\n", e.what());

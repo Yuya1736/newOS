@@ -1,0 +1,50 @@
+阶段5：整理与验收（两种策略导出统计、全量回归、报告与答辩）
+
+编译（Windows 命令行）：
+
+  build.bat
+
+一键验收（Git Bash / WSL）：
+
+  bash verify.sh
+
+  脚本会构建并核对阶段3、阶段4 全部时间线，最后导出对照统计。
+  通过时输出“全部通过（13 项）”。
+
+手动回归命令：
+
+  newos.exe samples\interleave.txt 2
+  newos.exe samples\io_wakeup.txt 2
+  newos.exe samples\multi.txt 2
+  newos.exe samples\order_same_time.txt 1
+  newos.exe samples\multi_io.txt 2
+  newos.exe samples\test1.txt 2
+  newos.exe samples\test2.txt 1
+
+  newos.exe samples\fb_same_arrival.txt --fb --q1 2 --q2 3 --quota 4 --boost 10
+  newos.exe samples\fb_short_job.txt --fb --q1 2 --q2 4 --quota 2 --boost 10
+  newos.exe samples\fb_idle.txt --fb --q1 2 --q2 3 --quota 2 --boost 2
+  newos.exe samples\fb_mixed.txt --fb --q1 2 --q2 2 --quota 2 --boost 2
+  newos.exe samples\fb_io_quota.txt --fb --q1 2 --q2 2 --quota 2 --boost 3
+
+导出两种策略的统计：
+
+  md out
+  newos.exe samples\fb_short_job.txt --compare --q1 2 --q2 4 --quota 2 --boost 10 --export out\fb_short_job_stats.csv
+
+  CSV 三段：
+    1. 逐进程：strategy,pid,arrival,cpu,first_start,finish,response,ready_wait,turnaround,weighted_turnaround,final_level
+    2. 汇总：strategy,makespan,switches,cpu_utilization,preemptions,demotions,promotions
+    3. 空闲区间：strategy,idle_begin,idle_end
+
+现场改参数演示降级/提升：
+
+  newos.exe samples\fb_mixed.txt --fb --q1 2 --q2 2 --quota 1 --boost 2
+  newos.exe samples\fb_mixed.txt --fb --q1 2 --q2 2 --quota 2 --boost 3
+
+  日志中“降级”“提升”两行即为证据。
+
+文档：
+
+  阶段5-验收报告.md    模型假设、接口、机制、排序规则、测试数据、答辩问答
+  阶段5-PPT提纲.md     6–8 页答辩提纲
