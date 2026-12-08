@@ -563,13 +563,13 @@ class App:
             proc = subprocess.run(args, cwd=str(ROOT_DIR),
                                   capture_output=True, **kwargs)
         except OSError as exc:
-            messagebox.showerror("启动失败", str(exc))
+            messagebox.showerror("启动失败", f"{exc}\n\n命令：\n{args}")
             return
 
         out = decode_bytes(proc.stdout)
         err = decode_bytes(proc.stderr)
         if proc.returncode != 0:
-            messagebox.showerror("模拟器出错", out + err)
+            messagebox.showerror("模拟器出错", f"{out}{err}\n\n命令：\n{args}")
             return
 
         blocks = parse_output(out)
@@ -618,11 +618,18 @@ class App:
 
 
 def main():
-    root = tk.Tk()
-    App(root)
-    if "--smoke" in sys.argv:
-        root.after(1200, root.destroy)
-    root.mainloop()
+    try:
+        root = tk.Tk()
+        App(root)
+        if "--smoke" in sys.argv:
+            root.after(1200, root.destroy)
+        root.mainloop()
+    except Exception:
+        import traceback
+        log = ROOT_DIR / "out" / "gui_crash.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(traceback.format_exc(), encoding="utf-8")
+        raise
 
 
 if __name__ == "__main__":
