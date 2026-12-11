@@ -39,6 +39,8 @@ PRESETS = {
     "samples/fb_idle.txt": dict(mode="fb", slice=2, q1=2, q2=3, quota=2, boost=2),
     "samples/fb_mixed.txt": dict(mode="fb", slice=2, q1=2, q2=2, quota=2, boost=2),
     "samples/fb_io_quota.txt": dict(mode="fb", slice=2, q1=2, q2=2, quota=2, boost=3),
+    "samples/complex_mixed.txt": dict(mode="compare", slice=2, q1=2, q2=4, quota=2, boost=3),
+    "samples/complex_idle_io.txt": dict(mode="compare", slice=2, q1=2, q2=4, quota=2, boost=3),
 }
 
 PROC_RE = re.compile(

@@ -2,6 +2,7 @@
 #include "scheduler.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <fstream>
 #include <iomanip>
@@ -11,10 +12,70 @@
 #include <vector>
 
 #ifdef _WIN32
+#include <io.h>
 #include <windows.h>
 #endif
 
-static std::string levelText(int level) { return level == 0 ? "高" : "低"; }
+// 未指定负载文件时使用的内置演示负载（含 I/O），供双击直接运行
+static std::vector<PCB> demoProcs() {
+    std::vector<PCB> procs;
+    auto add = [&](const char* pid, int arrival, int cpu1, int ioLen = -1, int cpu2 = 0) {
+        PCB p;
+        p.pid = pid;
+        p.arrival = arrival;
+        p.cpu = cpu1 + cpu2;
+        p.remaining = p.cpu;
+        p.ioAfter = ioLen >= 0 ? cpu1 : -1;
+        p.ioLen = ioLen >= 0 ? ioLen : 0;
+        procs.push_back(p);
+    };
+    add("P1", 0, 3, 2, 3);
+    add("P2", 1, 2);
+    add("P3", 4, 4);
+    add("P4", 6, 2, 1, 2);
+    return procs;
+}
+
+#ifdef _WIN32
+// 无参数启动（双击）时拉起同目录的 gui.py
+static bool launchGui() {
+    wchar_t exePath[MAX_PATH];
+    DWORD n = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    if (n == 0 || n == MAX_PATH) return false;
+
+    std::wstring dir(exePath, n);
+    size_t slash = dir.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return false;
+    dir.erase(slash);
+
+    std::wstring guiPath = dir + L"\\gui.py";
+    if (GetFileAttributesW(guiPath.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+
+    wchar_t interp[MAX_PATH];
+    bool found = false;
+    for (const wchar_t* name : {L"pythonw.exe", L"pyw.exe", L"python.exe"}) {
+        if (SearchPathW(nullptr, name, nullptr, MAX_PATH, interp, nullptr) > 0) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) return false;
+
+    std::wstring cmd = L"\"" + std::wstring(interp) + L"\" \"" + guiPath + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE,
+                        CREATE_NO_WINDOW, nullptr, dir.c_str(), &si, &pi)) {
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+#endif
+
+static std::string levelText(int level) { return level == LEVEL_HIGH ? "高" : "低"; }
 
 static std::string idleText(const SimResult& r) {
     std::string s;
@@ -152,10 +213,12 @@ static void exportStats(const std::string& path,
 
 static void printUsage(const char* prog) {
     std::printf("用法:\n");
-    std::printf("  %s <负载文件> [时间片]                 # RR（兼容前几阶段）\n", prog);
-    std::printf("  %s <负载文件> --fb [--q1 n --q2 n --quota n --boost n]\n", prog);
-    std::printf("  %s <负载文件> --compare [--slice n] [--q1 n --q2 n --quota n --boost n]\n", prog);
-    std::printf("  %s <负载文件> --compare ... --export stats.csv   # 导出统计\n\n", prog);
+    std::printf("  %s                                   # 无参数启动图形界面\n", prog);
+    std::printf("  %s --gui                             # 启动图形界面\n", prog);
+    std::printf("  %s [负载文件] [时间片]                  # RR（省略文件则用内置演示负载）\n", prog);
+    std::printf("  %s [负载文件] --fb [--q1 n --q2 n --quota n --boost n]\n", prog);
+    std::printf("  %s [负载文件] --compare [--slice n] [--q1 n --q2 n --quota n --boost n]\n", prog);
+    std::printf("  %s [负载文件] --compare ... --export stats.csv   # 导出统计\n\n", prog);
     std::printf("反馈队列参数默认值：q1=时间片，q2=2*q1，quota=2*q1，boost=q1+1。\n");
     std::printf("示例: %s samples/fb_mixed.txt --fb --q1 2 --q2 2 --quota 2 --boost 2\n", prog);
     std::printf("      %s samples/fb_short_job.txt --compare --q1 2 --q2 4 --quota 2\n", prog);
@@ -164,12 +227,10 @@ static void printUsage(const char* prog) {
 int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+    if (argc == 1 && launchGui()) return 0;
 #endif
 
-    if (argc < 2) {
-        printUsage(argv[0]);
-        return 1;
-    }
+    bool demo = false;
 
     try {
         std::string path;
@@ -208,6 +269,11 @@ int main(int argc, char** argv) {
             } else if (arg == "--export") {
                 if (i + 1 >= argc) throw std::runtime_error("--export 缺少参数");
                 exportPath = argv[++i];
+            } else if (arg == "--gui") {
+#ifdef _WIN32
+                if (launchGui()) return 0;
+#endif
+                throw std::runtime_error("无法启动 GUI：未找到 gui.py 或 python");
             } else if (arg == "-h" || arg == "--help") {
                 printUsage(argv[0]);
                 return 0;
@@ -221,8 +287,9 @@ int main(int argc, char** argv) {
         }
 
         if (path.empty()) {
-            printUsage(argv[0]);
-            return 1;
+            demo = true;
+            if (!fb && !compare) compare = true;
+            std::printf("（未指定负载文件，使用内置演示负载；用 -h 查看用法）\n\n");
         }
 
         if (!q1Set) fp.q1Slice = slice;
@@ -230,7 +297,7 @@ int main(int argc, char** argv) {
         if (!quotaSet) fp.quota = fp.q1Slice * 2;
         if (!boostSet) fp.boost = fp.q1Slice + 1;
 
-        std::vector<PCB> procs = loadProcs(path);
+        std::vector<PCB> procs = demo ? demoProcs() : loadProcs(path);
         std::string fbTitle =
             "两级反馈队列（Q1 时间片 " + std::to_string(fp.q1Slice) +
             "，Q2 时间片 " + std::to_string(fp.q2Slice) +
@@ -271,5 +338,13 @@ int main(int argc, char** argv) {
         std::printf("出错了: %s\n", e.what());
         return 1;
     }
+
+#ifdef _WIN32
+    if (demo && _isatty(_fileno(stdin)) && _isatty(_fileno(stdout))) {
+        std::printf("\n按任意键退出...\n");
+        std::fflush(stdout);
+        std::system("pause >nul");
+    }
+#endif
     return 0;
 }

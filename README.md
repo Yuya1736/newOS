@@ -51,7 +51,7 @@ P2,1,2,3,3     2 CPU -> I/O 3 -> 3 CPU
 | `state` | READY / RUNNING / BLOCKED / DONE |
 | `start` | 首次运行时刻 |
 | `finish` | 完成时刻 |
-| `level` | 队列级别：0 高队列 / 1 低队列 |
+| `level` | 队列级别：1 高队列 / 2 低队列 |
 | `highUsed` | 在高队列累计用掉的 CPU（配额判断） |
 | `readyWait` | 累计处于就绪状态的时间 |
 | `ioAfter` / `ioLen` | 第一段 CPU（CPU1）、I/O 时长 |
@@ -151,6 +151,20 @@ P2,1,2,3,3     2 CPU -> I/O 3 -> 3 CPU
 ./newos.exe samples/fb_idle.txt --fb --q1 2 --q2 3 --quota 2 --boost 2
 ./newos.exe samples/fb_mixed.txt --fb --q1 2 --q2 2 --quota 2 --boost 2
 ./newos.exe samples/fb_io_quota.txt --fb --q1 2 --q2 2 --quota 2 --boost 3
+```
+
+### 综合复杂样例
+
+| 用例 | 参数 | 预期 | 核对点 |
+| --- | --- | --- | --- |
+| `samples/complex_mixed.txt` | `--compare --q1 2 --q2 4 --quota 2 --boost 3` | makespan=36；RR 切换=17，FB 抢占=1 降级=10 提升=9 | 长进程反复降级/提升，短作业抢占低队列 |
+| `samples/complex_idle_io.txt` | `--compare --q1 2 --q2 4 --quota 2 --boost 3` | makespan=34，CPU 利用率 73.5%，空闲 `[18,26) [32,33)`；FB 抢占=1 降级=5 提升=4 | 同刻到达、两段 I/O、后段空闲区间 |
+| `samples/four.txt` | `--compare --q1 2 --q2 4 --quota 2 --boost 3` | makespan=15，无空闲；RR 切换=8，FB 抢占=0 降级=4 提升=4 | 四进程入门：长进程 + 两次两段 I/O + 短作业，RR/FB 无空闲 |
+
+```bash
+./newos.exe samples/complex_mixed.txt --compare --q1 2 --q2 4 --quota 2 --boost 3
+./newos.exe samples/complex_idle_io.txt --compare --q1 2 --q2 4 --quota 2 --boost 3
+./newos.exe samples/four.txt --compare --q1 2 --q2 4 --quota 2 --boost 3
 ```
 
 ### 与 RR 对照
