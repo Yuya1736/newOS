@@ -133,17 +133,17 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
     int nextArrival = 0;
     int running = -1;
     int sliceLeft = 0;
-    int curLevel = 0;               // 正在运行的进程所在队列
+    int curLevel = LEVEL_HIGH;       // 正在运行的进程所在队列
     int demotePending = -1;         // 上一时间单位刚用完配额、待登记降级的进程
     std::string lastPid;
     std::string curPid;
     int segBegin = 0;
 
-    auto levelName = [](int level) { return level == 0 ? "高队列" : "低队列"; };
+    auto levelName = [](int level) { return level == LEVEL_HIGH ? "高队列" : "低队列"; };
     auto pushReady = [&](int idx) {
         PCB& p = procs[idx];
         p.state = READY;
-        if (p.level == 0) {
+        if (p.level == LEVEL_HIGH) {
             q1.push_back(idx);
         } else {
             p.q2Wait = 0;
@@ -165,7 +165,7 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
         // 2. 到达：新进程从高队列进入
         while (nextArrival < n && procs[nextArrival].arrival <= clock) {
             PCB& p = procs[nextArrival];
-            p.level = 0;
+            p.level = LEVEL_HIGH;
             p.highUsed = 0;
             p.q2Wait = 0;
             pushReady(nextArrival);
@@ -180,7 +180,7 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
             std::string note = "高队列累计 CPU " + std::to_string(p.highUsed) +
                                " 达到配额 " + std::to_string(prm.quota);
             if (sliceLeft > 0) note += "，丢弃剩余时间片 " + std::to_string(sliceLeft);
-            p.level = 1;
+            p.level = LEVEL_LOW;
             p.q2Wait = 0;
             p.state = READY;
             q2.push_back(demotePending);
@@ -203,7 +203,7 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
         for (auto it = q2.begin(); it != q2.end();) {
             PCB& p = procs[*it];
             if (p.q2Wait >= prm.boost) {
-                p.level = 0;
+                p.level = LEVEL_HIGH;
                 p.highUsed = 0;
                 p.q2Wait = 0;
                 q1.push_back(*it);
@@ -218,7 +218,7 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
         }
 
         // 6. 抢占：高队列有就绪进程时剥夺低队列正在运行者
-        if (running >= 0 && curLevel == 1 && sliceLeft > 0 && !q1.empty()) {
+        if (running >= 0 && curLevel == LEVEL_LOW && sliceLeft > 0 && !q1.empty()) {
             PCB& p = procs[running];
             p.state = READY;
             p.q2Wait = 0;
@@ -233,12 +233,12 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
             if (!q1.empty()) {
                 running = q1.front();
                 q1.pop_front();
-                curLevel = 0;
+                curLevel = LEVEL_HIGH;
                 sliceLeft = prm.q1Slice;
             } else {
                 running = q2.front();
                 q2.pop_front();
-                curLevel = 1;
+                curLevel = LEVEL_LOW;
                 sliceLeft = prm.q2Slice;
                 procs[running].q2Wait = 0;
             }
@@ -265,7 +265,7 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
         for (int i = 0; i < n; ++i) {
             if (procs[i].state == READY) {
                 ++procs[i].readyWait;
-                if (procs[i].level == 1) ++procs[i].q2Wait;
+                if (procs[i].level == LEVEL_LOW) ++procs[i].q2Wait;
             }
         }
 
@@ -275,7 +275,7 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
             PCB& p = procs[running];
             --p.remaining;
             ++p.cpuUsed;
-            if (curLevel == 0) ++p.highUsed;
+            if (curLevel == LEVEL_HIGH) ++p.highUsed;
             --sliceLeft;
             ++clock;
 
@@ -292,9 +292,9 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
                 p.ioFinish = clock + p.ioLen;
                 r.events.push_back({clock, p.pid, "阻塞",
                                     "I/O 时长 " + std::to_string(p.ioLen)});
-                if (curLevel == 0 && p.highUsed >= prm.quota) {
+                if (curLevel == LEVEL_HIGH && p.highUsed >= prm.quota) {
                     // 配额恰在进入 I/O 这一刻用尽：阻塞结束后直接回低队列
-                    p.level = 1;
+                    p.level = LEVEL_LOW;
                     p.q2Wait = 0;
                     r.events.push_back({clock, p.pid, "降级",
                                         "高队列累计 CPU " + std::to_string(p.highUsed) +
@@ -303,7 +303,7 @@ SimResult runFeedback(std::vector<PCB> procs, FBParams prm) {
                     ++r.demotions;
                 }
                 running = -1;
-            } else if (curLevel == 0 && p.highUsed >= prm.quota) {
+            } else if (curLevel == LEVEL_HIGH && p.highUsed >= prm.quota) {
                 // 配额恰好在这一个时间单位用尽：下一拍登记降级
                 p.state = READY;
                 demotePending = running;

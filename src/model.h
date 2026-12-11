@@ -6,6 +6,10 @@
 // 进程状态
 enum State { READY, RUNNING, BLOCKED, DONE };
 
+// 队列级别：1 高队列，2 低队列
+constexpr int LEVEL_HIGH = 1;
+constexpr int LEVEL_LOW = 2;
+
 // 进程控制块
 struct PCB {
     std::string pid;
@@ -22,7 +26,7 @@ struct PCB {
     int ioDone = 0;       // 是否已经做过 I/O
     int ioFinish = -1;    // I/O 结束（唤醒）时刻
 
-    int level = 0;        // 队列级别：0 高队列，1 低队列
+    int level = LEVEL_HIGH;  // 队列级别：1 高队列，2 低队列
     int highUsed = 0;     // 在高队列累计用掉的 CPU
     int q2Wait = 0;       // 在低队列连续等待的时间
     int readyWait = 0;    // 累计处于就绪状态的时间

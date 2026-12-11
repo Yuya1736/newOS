@@ -62,8 +62,8 @@ mkdir -p out
 ./newos.exe samples/fb_short_job.txt --compare --q1 2 --q2 4 --quota 2 --boost 10 \
     --export out/fb_short_job_stats.csv > /dev/null
 if [ -s out/fb_short_job_stats.csv ] \
-    && grep -q '^RR,P2,3,2,4,6,1,4,3,1.50,0$' out/fb_short_job_stats.csv \
-    && grep -q '^FB,P2,3,2,3,5,0,3,2,1.00,0$' out/fb_short_job_stats.csv; then
+    && grep -q '^RR,P2,3,2,4,6,1,4,3,1.50,1$' out/fb_short_job_stats.csv \
+    && grep -q '^FB,P2,3,2,3,5,0,3,2,1.00,1$' out/fb_short_job_stats.csv; then
     echo "PASS  export out/fb_short_job_stats.csv"
     pass=$((pass + 1))
 else
